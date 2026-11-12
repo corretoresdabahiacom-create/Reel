@@ -38,7 +38,7 @@ try {
   // 2. seções a partir do roteiro
   await p.click('.tab-create'); await p.fill('#script', SCRIPT);
   await p.locator('input[type=file][multiple]').first().setInputFiles(['a', 'b', 'c'].map((n) => ({ name: `f-${n}.png`, mimeType: 'image/png', buffer: PNG })));
-  await p.getByRole('button', { name: 'Continuar' }).click(); await p.waitForSelector('[data-sec]', { timeout: 30000 });
+  await p.getByRole('button', { name: 'Ajustar seções, voz e legenda antes' }).click(); await p.waitForSelector('[data-sec]', { timeout: 30000 });
   ok('roteiro de ~28 s vira 2 seções de até 15 s', (await secs()) === 2, String(await secs()));
   await shot('2-secoes');
   // 3. auto-divisão: passa de 15 s → o resto vai para a próxima seção sozinho

@@ -2165,7 +2165,7 @@ const genAffLink = (platform, seedStr) => (platform === "shopee" ? "https://s.sh
 const trackUrl = (pubId) => "https://app.nexusreel.com/r/" + pubId;
 
 /* ------------------------------- /store --------------------------------- */
-const newWiz = () => ({ step: 1, script: "", photos: [], scenes: [], settings: { track: "Pulso Urbano", voice: "Feminina", caption: "Dinâmica" }, phase: null, loadingBoard: false, finalUrl: null, projectId: null, templateId: null, asm: 0, regen: false, ctx: {}, confetti: false, logN: 0, failedIdx: -1, spent: 0, storyboardId: null });
+const newWiz = () => ({ step: 1, script: "", action: "", photos: [], scenes: [], settings: { track: "Pulso Urbano", voice: "Feminina", caption: "Dinâmica" }, phase: null, loadingBoard: false, finalUrl: null, projectId: null, templateId: null, asm: 0, regen: false, ctx: {}, confetti: false, logN: 0, failedIdx: -1, spent: 0, storyboardId: null });
 const BOOT_LOC = (() => { try { const v = localStorage.getItem("nx.locale"); if (isLoc(v)) return { locale: v, auto: false }; } catch (e) {} return { locale: detectLocale5(), auto: true }; })();
 const initial = {
   onboarded: false, dev: false, tab: "home", overlay: null, toast: null, publishProjectId: null,
@@ -2748,17 +2748,34 @@ function Create() {
   const goStoryboard = async () => {
     if (!guardGen(app, true)) return;
     if (sectionsOn) { // seções: a pessoa monta o vídeo; o servidor só recebe projeto + fotos
-      const key = w.photos.map((p) => p.id).join(",") + "|" + w.script;
+      const key = w.photos.map((p) => p.id).join(",") + "|" + w.script + "|" + w.action;
       if (w.scenes.length && w.secKey === key) { set({ step: 2 }); return; }
       set({ step: 2, loadingBoard: true, scenes: [] });
       try { if (ai === liveProvider) await liveProvider.startProject(w.script, get().wiz.photos); }
       catch (e) { app.toast((e && e.message) || "Não foi possível preparar o vídeo. Tente de novo.", "err"); set({ step: 1, loadingBoard: false }); return; }
-      set({ scenes: secFromScript(w.script, get().wiz.photos), loadingBoard: false, secKey: key });
+      const act = (w.action || "").trim();
+      set({ scenes: secFromScript(w.script, get().wiz.photos).map((x) => ({ ...x, prompt: act, ...secGuessMotion(act, x.motion) })), loadingBoard: false, secKey: key });
       return;
     }
     set({ step: 2, loadingBoard: true, scenes: [] });
     const sb = await ai.generateStoryboard(w.script, get().wiz.photos, get().wiz.ctx || {});
     set({ scenes: sb.scenes, loadingBoard: false, storyboardId: sb.id });
+  };
+  const [making, setMaking] = useState(false);
+  const createNow = async () => { // caminho simples: foto + fala + cena → vídeo, com as seções montadas sozinhas
+    if (making || !guardGen(app, true)) return;
+    setMaking(true);
+    try {
+      const key = w.photos.map((p) => p.id).join(",") + "|" + w.script + "|" + w.action;
+      if (!(get().wiz.scenes.length && get().wiz.secKey === key)) {
+        try { if (ai === liveProvider) await liveProvider.startProject(w.script, get().wiz.photos); }
+        catch (e) { app.toast((e && e.message) || "Não foi possível preparar o vídeo. Tente de novo.", "err"); return; }
+        const act = (w.action || "").trim();
+        set({ scenes: secFromScript(w.script, get().wiz.photos).map((x) => ({ ...x, prompt: act, ...secGuessMotion(act, x.motion) })), secKey: key });
+        await sleep(30);
+      }
+      await startGen();
+    } finally { setMaking(false); }
   };
   const startGen = async () => {
     const u = state.user;
@@ -2790,20 +2807,12 @@ function Create() {
       ${w.step === 5 ? html`<button className="btn btn-ghost btn-sm" onClick=${() => dispatch({ type: "wizReset" })}>Criar outro</button>` : w.step >= 2 && !busy ? html`<button className="btn btn-ghost btn-sm" onClick=${saveDraft}>Salvar rascunho</button>` : null}
     </div>
     <div className="steps">${[1, 2, 3, 4, 5].map((k) => html`<i key=${k} className=${k <= w.step ? "on" : ""}></i>`)}</div>
-    ${sectionsOn && html`<p className="small" id="step-hint" style=${{ margin: "10px 2px 0", color: "var(--muted, #a9a9b6)" }}>${["Escreva o que o vídeo vai falar e escolha suas fotos. Depois toque em Continuar.", "Toque numa seção para editar a foto, o movimento e o texto. Cada seção tem até 15 segundos.", "Escolha a voz, a música e se quer legenda. Depois toque em Gerar vídeo.", "Estamos montando o seu vídeo. Pode levar alguns minutos; não feche o app.", "Seu vídeo está pronto. Toque para assistir ou salvar."][w.step - 1]}</p>`}`;
+    ${sectionsOn && html`<p className="small" id="step-hint" style=${{ margin: "10px 2px 0", color: "var(--muted, #a9a9b6)" }}>${["Envie a sua foto, escreva o que a pessoa vai dizer e como é a cena. Depois toque em Criar vídeo.", "Toque numa seção para editar a foto, o movimento e o texto. Cada seção tem até 15 segundos.", "Escolha a voz, a música e se quer legenda. Depois toque em Gerar vídeo.", "Estamos montando o seu vídeo. Pode levar alguns minutos; não feche o app.", "Seu vídeo está pronto. Toque para assistir ou salvar."][w.step - 1]}</p>`}`;
 
   let body = null;
   if (w.step === 1) body = html`
     <div className="stack">
       ${!flagOn(state, "generation_enabled") && html`<div className="card stack" id="maint-card" role="alert" style=${{ gap: 4, borderColor: "var(--warn)" }}><b>${tr("maint.title")}</b><p className="small muted">${tr("maint.body")}</p></div>`}
-      <div className="field"><label className="label" htmlFor="script">${sectionsOn ? "O que o vídeo vai falar?" : "Roteiro ou descrição do produto"}</label>
-        <textarea id="script" className="input" rows="5" placeholder="Ex.: Anúncio de 60s para uma bicicleta elétrica, mostrando design, performance na cidade e depoimentos." value=${w.script} onChange=${(e) => set({ script: e.target.value })}></textarea>
-        <div className="chips" data-noswipe>${EXAMPLES.map((x, i) => html`<button key=${i} className="chip tap" onClick=${() => set({ script: x })}>Exemplo ${i + 1}</button>`)}</div></div>
-      ${!sectionsOn && html`<div className="card stack" style=${{ gap: 10 }}>
-        <div className="row" style=${{ gap: 10 }}><span style=${{ width: 38, height: 38, borderRadius: 12, background: "var(--grad)", display: "grid", placeItems: "center", flex: "none" }}><${Icon} n="bulb" size=${20} /></span><div style=${{ minWidth: 0 }}><b>Precisa de ideias de fotos?</b><div className="muted small">A PhotoCoach sugere o que fotografar antes de gerar o vídeo.</div></div></div>
-        <div style=${{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <button className="btn btn-ghost btn-sm" style=${{ lineHeight: 1.2, padding: "8px 10px" }} onClick=${() => dispatch({ type: "overlay", overlay: { type: "coach", mode: "product" } })}>Fotos do produto</button>
-          <button className="btn btn-ghost btn-sm" style=${{ lineHeight: 1.2, padding: "8px 10px" }} onClick=${() => dispatch({ type: "overlay", overlay: { type: "coach", mode: "person" } })}>Minhas fotos (selfie/social)</button></div></div>`}
       <div className="field"><div className="row"><span className="label">${sectionsOn ? "Suas fotos" : "Fotos de referência"}</span><div className="spacer"></div><span className=${"small " + (w.photos.length >= minPhotos ? "badge-ok" : "muted")}>${sectionsOn ? w.photos.length + " de " + maxPhotos + " · pelo menos 1" : w.photos.length + "/" + maxPhotos + " · mínimo " + minPhotos}</span></div>
         <div className="photos">
           ${w.photos.map((p, i) => html`<div className="ph" key=${p.id} style=${{ background: p.bg }}><button className="rm" aria-label="Remover foto" onClick=${() => set({ photos: w.photos.filter((x) => x.id !== p.id) })}><${Icon} n="x" size=${14} /></button><span className="pill n">${p.mode === "person" ? "Pessoa" : p.mode === "product" ? "Produto" : i === 0 ? "Principal" : "Foto " + (i + 1)}</span></div>`)}
@@ -2811,7 +2820,19 @@ function Create() {
         </div>
         <input ref=${fileRef} id="photo-input" type="file" accept="image/*" multiple hidden onChange=${(e) => { addFiles(e.target.files); e.target.value = ""; }} />
         <button className="btn btn-ghost btn-sm" onClick=${() => set({ photos: SAMPLE_PHOTOS.slice(0, 4).map((p) => ({ ...p, id: uid() })) })}><${Icon} n="image" size=${18} /> Usar fotos de exemplo</button></div>
-      <button className="btn btn-primary btn-block" disabled=${!canNext || !flagOn(state, "generation_enabled")} onClick=${goStoryboard}><${Icon} n="zap" size=${18} /> ${sectionsOn ? "Continuar" : "Gerar storyboard"}</button>
+      <div className="field"><label className="label" htmlFor="script">${sectionsOn ? "O que a pessoa vai dizer?" : "Roteiro ou descrição do produto"}</label>
+        <textarea id="script" className="input" rows="5" placeholder="Ex.: Anúncio de 60s para uma bicicleta elétrica, mostrando design, performance na cidade e depoimentos." value=${w.script} onChange=${(e) => set({ script: e.target.value })}></textarea>
+        <div className="chips" data-noswipe>${EXAMPLES.map((x, i) => html`<button key=${i} className="chip tap" onClick=${() => set({ script: x })}>Exemplo ${i + 1}</button>`)}</div></div>
+      ${sectionsOn && html`<div className="field"><label className="label" htmlFor="action">Como é a cena? <span className="muted small">(opcional)</span></label>
+        <textarea id="action" className="input" rows="3" placeholder="Ex.: sorrindo, câmera se aproximando devagar, vestindo terno azul." value=${w.action} onChange=${(e) => set({ action: e.target.value })}></textarea>
+        <p className="muted small" id="action-note" style=${{ margin: "6px 2px 0" }}>Hoje o vídeo usa a sua foto com movimento de câmera: aproximar, afastar, deslizar para a esquerda ou direita, ou ficar parada. Troca de roupa e gestos do corpo ainda não são aplicados.</p></div>`}
+      ${!sectionsOn && html`<div className="card stack" style=${{ gap: 10 }}>
+        <div className="row" style=${{ gap: 10 }}><span style=${{ width: 38, height: 38, borderRadius: 12, background: "var(--grad)", display: "grid", placeItems: "center", flex: "none" }}><${Icon} n="bulb" size=${20} /></span><div style=${{ minWidth: 0 }}><b>Precisa de ideias de fotos?</b><div className="muted small">A PhotoCoach sugere o que fotografar antes de gerar o vídeo.</div></div></div>
+        <div style=${{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <button className="btn btn-ghost btn-sm" style=${{ lineHeight: 1.2, padding: "8px 10px" }} onClick=${() => dispatch({ type: "overlay", overlay: { type: "coach", mode: "product" } })}>Fotos do produto</button>
+          <button className="btn btn-ghost btn-sm" style=${{ lineHeight: 1.2, padding: "8px 10px" }} onClick=${() => dispatch({ type: "overlay", overlay: { type: "coach", mode: "person" } })}>Minhas fotos (selfie/social)</button></div></div>`}
+      <button className="btn btn-primary btn-block" id="create-now" disabled=${!canNext || making || !flagOn(state, "generation_enabled")} onClick=${sectionsOn ? createNow : goStoryboard}><${Icon} n="zap" size=${18} /> ${sectionsOn ? (making ? "Preparando…" : "Criar vídeo") : "Gerar storyboard"}</button>
+      ${sectionsOn && html`<button className="btn btn-ghost btn-block" id="adjust-first" disabled=${!canNext || making} onClick=${goStoryboard}>Ajustar seções, voz e legenda antes</button>`}
       ${!canNext && html`<p className="muted small" style=${{ textAlign: "center" }}>${sectionsOn ? "Escreva o texto do vídeo (pelo menos uma frase) e envie ao menos 1 foto." : "Escreva o roteiro e envie ao menos " + minPhotos + " foto" + (minPhotos > 1 ? "s" : "") + "."}</p>`}
     </div>`;
   if (w.step === 2 && sectionsOn) body = w.loadingBoard ? html`<div className="stack"><div className="skeleton sk-card" style=${{ width: "100%", aspectRatio: "auto", height: 180 }}></div><div className="skeleton sk-card" style=${{ width: "100%", aspectRatio: "auto", height: 180 }}></div></div>` : html`<${Sections} onNext=${() => set({ step: 3 })} />`;
