@@ -100,3 +100,9 @@ test("status mostra quem está pronto", () => {
   assert.equal(s.text.find((x) => x.id === "gemini").ready, false);
   assert.equal(s.image.find((x) => x.id === "pollinations").ready, true);
 });
+
+test("mesma origem (site e API no mesmo Worker) é aceita; origem estranha é recusada", async () => {
+  const mk = (origin) => new Request("https://w.test/ai/status", { method: "POST", headers: { Origin: origin, Authorization: "Bearer x", "Content-Type": "application/json" }, body: "{}" });
+  assert.equal((await handle(mk("https://w.test"), {}, { verify: okAuth })).status, 200);
+  assert.equal((await handle(mk("https://outro.com"), {}, { verify: okAuth })).status, 403);
+});

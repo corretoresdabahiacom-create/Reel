@@ -18,7 +18,7 @@ const RATE_RE = /^[+-]\d{1,2}%$/;
 const cors = (env, req) => {
   const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
   const o = req.headers.get("Origin") || "";
-  const ok = allowed.length === 0 || allowed.includes(o) || /^http:\/\/localhost(:\d+)?$/.test(o);
+  const ok = !o || o === new URL(req.url).origin || allowed.includes(o) || /^http:\/\/localhost(:\d+)?$/.test(o);
   return { ok, h: { "Access-Control-Allow-Origin": ok ? o || "*" : "null", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Expose-Headers": "X-Provider, X-Tried", Vary: "Origin" } };
 };
 
