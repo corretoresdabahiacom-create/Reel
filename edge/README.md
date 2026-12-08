@@ -41,3 +41,12 @@ O arquivo `wrangler.toml` na **raiz do repositório** publica tudo. Se você con
 - iPhone/Safari e vídeos de 5 min não foram testados. A gravação é em tempo real: 5 min de vídeo = 5 min com a tela ligada.
 - Roteiro e vozes saem em português do Brasil; outros idiomas não foram implementados.
 - A biblioteca de ideias do ✨ é original (tropos comuns do formato), não copia roteiros de terceiros.
+
+## Movimento real com IA (imagem → vídeo)
+
+Opção "Movimento real com IA" nas configurações (2, 4 ou 6 cenas). O celular chama direto Spaces grátis do Hugging Face
+(ZeroGPU: Wan 2.2 rápido, depois LTX Video) em `edge/site/video.js`. A cena escolhida anima o plano de quem fala primeiro.
+- Cota grátis: ≈2 min de GPU/dia por IP sem login; ≈5 min/dia com token grátis do Hugging Face (aba IAs). Cada clipe leva 1–2 min.
+- Se o Space estiver fora, em fila ou sem cota, a cena segue com câmera na mão e cortes (nada quebra).
+- Spaces públicos de terceiros podem mudar ou sumir; a lista fica em `SPACES` no `video.js`.
+- Não testado com os Spaces reais (o ambiente de desenvolvimento não alcança hf.space); testado com respostas simuladas.

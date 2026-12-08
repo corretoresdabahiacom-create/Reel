@@ -10,7 +10,7 @@ const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<"
 const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 let user = null, getToken = async () => "", authApi = null;
-const S = { idea: "", genre: "original", minutes: 1, format: "9:16", aiLabel: true, suspense: true, captions: true, cinematic: true, refs: [], refNames: [], cur: null, err: "" };
+const S = { idea: "", genre: "original", minutes: 1, format: "9:16", aiLabel: true, suspense: true, captions: true, cinematic: true, animate: 0, refs: [], refNames: [], cur: null, err: "" };
 const loadKeys = () => { try { return JSON.parse(localStorage.getItem("drma.keys") || "{}"); } catch { return {}; } };
 const saveKeys = (k) => { try { localStorage.setItem("drma.keys", JSON.stringify(k)); } catch {} };
 
@@ -92,12 +92,14 @@ screens.settings = () => {
   <p class="small mut">Toque numa foto para remover. Só a Gemini mantém o rosto na imagem; sem ela, a foto aparece como reserva quando a IA de imagem falhar.</p>
   <div class="sw"><div>Etiqueta de IA<div class="small mut">Mostrar “AI-generated” no vídeo</div></div><input type="checkbox" id="aiLabel" ${S.aiLabel ? "checked" : ""}></div>
   <div class="sw"><div>Cortes de câmera<div class="small mut">Plano geral + close de quem fala (usa mais imagens)</div></div><input type="checkbox" id="cinematic" ${S.cinematic ? "checked" : ""}></div>
+  <div class="sw"><div>Movimento real com IA<div class="small mut">Anima cenas-chave (grátis, Hugging Face; limite diário). Com a chave do Hugging Face na aba IAs a cota é maior.</div></div><select id="animate"><option value="0">Desligado</option><option value="2">2 cenas</option><option value="4">4 cenas</option><option value="6">6 cenas</option></select></div>
   <div class="sw"><div>Legenda<div class="small mut">Mostrar as falas escritas</div></div><input type="checkbox" id="captions" ${S.captions ? "checked" : ""}></div>
   <div class="sw"><div>Final com suspense<div class="small mut">Termine com um gancho</div></div><input type="checkbox" id="suspense" ${S.suspense ? "checked" : ""}></div></div>
   <div class="small mut">Um vídeo de ${S.minutes} min leva cerca de ${S.minutes} min para ser montado, com a tela ligada.</div><div id="e" class="err" role="alert"></div>
   <button id="gen">Gerar roteiro</button>`;
   $("#back").onclick = () => nav("home");
   root.querySelectorAll(".seg").forEach((sg) => sg.onclick = (e) => { const v = e.target.dataset.v; if (!v) return; S[sg.dataset.k] = sg.dataset.k === "minutes" ? +v : v; sg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v)); screens.settings(); });
+  $("#animate").value = String(S.animate); $("#animate").onchange = (e) => (S.animate = +e.target.value);
   ["aiLabel", "captions", "suspense", "cinematic"].forEach((k) => ($("#" + k).onchange = (e) => (S[k] = e.target.checked)));
   const f = $("#file"); if (f) f.onchange = async (e) => { if (e.target.files[0]) { S.refs.push(await downscale(e.target.files[0])); screens.settings(); } };
   $("#refs").onclick = (e) => { if (e.target.dataset.i) { S.refs.splice(+e.target.dataset.i, 1); screens.settings(); } };
@@ -112,7 +114,7 @@ async function makeScript(idea) {
   try {
     const r = await call("/drama/script", { idea, genre: S.genre, minutes: S.minutes, suspense: S.suspense, refNames: S.refNames });
     clearInterval(tm);
-    S.cur = { id: S.cur?.id || uid(), idea: S.idea, script: r.script, settings: { genre: S.genre, minutes: S.minutes, format: S.format, aiLabel: S.aiLabel, captions: S.captions, cinematic: S.cinematic, suspense: S.suspense, refs: S.refs }, status: "pending", created: S.cur?.created || Date.now(), provider: r.provider, tried: r.tried };
+    S.cur = { id: S.cur?.id || uid(), idea: S.idea, script: r.script, settings: { genre: S.genre, minutes: S.minutes, format: S.format, aiLabel: S.aiLabel, captions: S.captions, cinematic: S.cinematic, animate: S.animate, suspense: S.suspense, refs: S.refs }, status: "pending", created: S.cur?.created || Date.now(), provider: r.provider, tried: r.tried };
     await saveWork(S.cur); nav("script");
   } catch (e) { clearInterval(tm); root.innerHTML = `<h1>Não deu para escrever</h1><div class="err" role="alert">${h(e.message)}</div><button id="b">Tentar de novo</button><button class="sec" id="p">Ver / adicionar IAs</button>`; $("#b").onclick = () => makeScript(idea); $("#p").onclick = () => nav("providers"); }
 }
@@ -140,11 +142,11 @@ screens.produce = async () => {
   abort = new AbortController(); $("#stop").onclick = () => abort.abort();
   try {
     const refImgs = await Promise.all((w.settings.refs || []).map((u) => new Promise((ok) => { const i = new Image(); i.onload = () => createImageBitmap(i).then(ok); i.onerror = () => ok(null); i.src = u; })));
-    const settings = { ...w.settings, refImgs: refImgs.filter(Boolean) };
+    const settings = { ...w.settings, refImgs: refImgs.filter(Boolean), hfToken: loadKeys().huggingface || "" };
     const r = await produce({ script: w.script, settings }, api, (t, p) => { $("#st") && ($("#st").textContent = t); $("#bar") && ($("#bar").value = p); }, abort.signal);
     w.status = "ready"; w.video = r.blob; w.videoType = r.type; w.providers = r.providers; w.seconds = r.seconds; await saveWork(w);
     const url = URL.createObjectURL(r.blob), ext = r.type.includes("mp4") ? "mp4" : "webm";
-    $("#out").innerHTML = `<div class="card"><video controls playsinline src="${url}"></video><p class="small mut">Imagens: ${h(r.providers.image.join(", ") || "sem IA (cartões)")} · Vozes: ${h(r.providers.voice.join(", "))}</p><a download="${h(w.script.title)}.${ext}" href="${url}"><button>Salvar no aparelho</button></a></div>`;
+    $("#out").innerHTML = `<div class="card"><video controls playsinline src="${url}"></video><p class="small mut">Imagens: ${h(r.providers.image.join(", ") || "sem IA (cartões)")} · Vozes: ${h(r.providers.voice.join(", "))} · Movimento IA: ${r.clips ? h(r.providers.motion.join(", ")) + " (" + r.clips + " cenas)" : "não" + (w.settings.animate ? " — " + h((r.vtried[0] || "sem resposta").slice(0, 90)) : "")}</p><a download="${h(w.script.title)}.${ext}" href="${url}"><button>Salvar no aparelho</button></a></div>`;
     $("#st").textContent = "Pronto!"; $("#bar").value = 100; $("#stop").hidden = true; window.__done = { type: r.type, providers: r.providers };
   } catch (e) { $("#e").textContent = e.message; $("#stop").hidden = true; $("#out").innerHTML = `<button id="again">Tentar de novo</button><button class="sec" id="rs">Voltar ao roteiro</button>`; $("#again").onclick = () => nav("produce"); $("#rs").onclick = () => nav("script"); }
 };

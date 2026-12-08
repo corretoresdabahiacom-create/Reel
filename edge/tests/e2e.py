@@ -25,15 +25,24 @@ def api(route):
         return route.fulfill(headers={**hd, "X-Provider": "Cloudflare FLUX"}, content_type="image/png", body=png)
     if p == "/tts": return route.fulfill(headers={**hd, "X-Provider": "Edge TTS"}, content_type="audio/wav", body=voz)
     route.fulfill(status=404, headers=hd)
+clip = open(os.path.join(here, "clip.mp4"), "rb").read()
+def hf(route):
+    u = route.request.url; hd = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}
+    if route.request.method == "OPTIONS": return route.fulfill(status=204, headers=hd)
+    log.append("hf")
+    if u.endswith("/upload"): return route.fulfill(headers=hd, content_type="application/json", body='["/tmp/f.jpg"]')
+    if u.endswith("/generate_video"): return route.fulfill(headers=hd, content_type="application/json", body='{"event_id":"e1"}')
+    if u.endswith("/e1"): return route.fulfill(headers=hd, content_type="text/event-stream", body='event: complete\ndata: [{"video":{"path":"/tmp/v.mp4"}},5]\n\n')
+    return route.fulfill(headers=hd, content_type="video/mp4", body=clip)
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"]); ctx = b.new_context(viewport={"width": 390, "height": 844})
-    p = ctx.new_page(); p.on("pageerror", lambda e: print("PAGEERROR", e)); p.route("**/api/**", api); p.on("requestfailed", lambda r: print("REQFAIL", r.url, r.failure))
+    p = ctx.new_page(); p.on("pageerror", lambda e: print("PAGEERROR", e)); p.route("**/api/**", api); p.route("**/*.hf.space/**", hf); p.on("requestfailed", lambda r: print("REQFAIL", r.url, r.failure))
     p.add_init_script(f"window.NEXUS={{api:'http://127.0.0.1:{port}/api'}};window.NEXUS_TEST={{}}")
     p.goto(f"http://127.0.0.1:{port}/")
     p.wait_for_selector("#idea")
     p.click("[data-g=ceo]"); p.click("#insp"); p.wait_for_function("document.querySelector('#idea').value.length>20")
     print("inspiração (reserva local):", p.input_value("#idea")[:60])
-    p.click("#next"); p.click("[data-k=minutes] [data-v='1']"); p.set_input_files("#file", photo); p.wait_for_selector("#refs img")
+    p.click("#next"); p.select_option("#animate", "2"); p.click("[data-k=minutes] [data-v='1']"); p.set_input_files("#file", photo); p.wait_for_selector("#refs img")
     p.click("#gen")
     try: p.wait_for_selector("#go", timeout=20000)
     except Exception: print("TELA:", p.inner_text("main")[:400]); raise

@@ -3,6 +3,7 @@
 // câmera na mão contínua, fusões entre planos, grão de filme, vinheta e correção de cor.
 import { wrapLines } from "./lib.js";
 import { VOICES } from "./data.js";
+import { animate } from "./video.js";
 
 export const FORMATS = { "9:16": [540, 960], "16:9": [960, 540] };
 const FPS = 30, XFADE = 0.28, GAP = 0.22;
@@ -39,9 +40,10 @@ function camera(shot, t, time) {
 }
 function drawImg(ctx, W, H, img, cam, alpha) {
   if (!img) return;
-  const s0 = Math.max(W / img.width, H / img.height) * cam.z;
+  const iw = img.videoWidth || img.width, ih = img.videoHeight || img.height; if (!iw) return;
+  const s0 = Math.max(W / iw, H / ih) * cam.z;
   ctx.save(); ctx.globalAlpha = alpha; ctx.translate(W / 2 + cam.x * W, H / 2 + cam.y * H); ctx.rotate(cam.r); ctx.scale(s0, s0);
-  ctx.drawImage(img, -img.width / 2, -img.height / 2); ctx.restore();
+  ctx.drawImage(img, -iw / 2, -ih / 2); ctx.restore();
 }
 function card(ctx, W, H, place, alpha) {
   ctx.save(); ctx.globalAlpha = alpha; const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1b1f3a"); g.addColorStop(1, "#4a2c6b"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -59,7 +61,9 @@ export function drawFrame(ctx, W, H, st, time, fx) {
   // st: { a:{shot,t,place}, b?:{...}, mix, caption, label }
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   ctx.filter = "contrast(1.08) saturate(1.06)";
-  const one = (p, alpha) => { if (p.shot.img) drawImg(ctx, W, H, p.shot.img, camera(p.shot, p.t, time), alpha); else card(ctx, W, H, p.place, alpha); };
+  const one = (p, alpha) => { const sh = p.shot, v = sh.vid;
+    if (v && v.readyState >= 2) { if (v.paused) v.play().catch(() => {}); st.live?.add(v); drawImg(ctx, W, H, v, { z: 1.05 + 0.03 * p.t, x: 0, y: 0, r: 0 }, alpha); }
+    else if (sh.img) drawImg(ctx, W, H, sh.img, camera(sh, p.t, time), alpha); else card(ctx, W, H, p.place, alpha); };
   one(st.a, 1); if (st.b) one(st.b, st.mix);
   ctx.filter = "none"; ctx.drawImage(fx.vg, 0, 0);
   ctx.save(); ctx.globalAlpha = 0.07; ctx.globalCompositeOperation = "overlay";
@@ -82,17 +86,27 @@ const newShot = (img, kind, i) => { const inn = i % 2 === 0, close = kind === "c
 export async function produce(work, api, onProgress, signal) {
   const { script, settings } = work, [W, H] = FORMATS[settings.format] || FORMATS["9:16"], cinematic = settings.cinematic !== false;
   const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
-  const used = { image: new Set(), voice: new Set() }, voiceCache = {}, total = script.scenes.length, scenes = [];
+  const used = { image: new Set(), voice: new Set(), motion: new Set() }, voiceCache = {}, total = script.scenes.length, scenes = [];
   const check = () => { if (signal?.aborted) throw new Error("Cancelado."); };
   const style = "cinematic film still, dramatic lighting, natural skin, realistic, vertical composition, no text, no watermark";
   const look = script.characters.map((c) => `${c.name}: ${c.look}`).join("; ");
-  let imgCount = 0;
+  let imgCount = 0, clips = 0; const vstate = {};
+  // quais cenas recebem vídeo de IA (espalhadas; começo e final primeiro)
+  const maxClips = Math.max(0, Math.min(total, settings.animate ?? 0)), clipScenes = new Set();
+  for (let k = 0; k < maxClips; k++) clipScenes.add(maxClips === 1 ? 0 : Math.round((k * (total - 1)) / (maxClips - 1)));
   for (let i = 0; i < total; i++) {
     check(); onProgress(`Cena ${i + 1} de ${total}: planos de câmera e vozes…`, (i / total) * 55);
-    const s = script.scenes[i], plan = planShots(s, script.characters, cinematic);
-    const imgs = await Promise.all(plan.shots.map((sh) => api.image(`${sh.prompt}. Characters: ${look}. ${style}`, settings.refs || []).then(async (r) => { used.image.add(r.provider); return await createImageBitmap(r.blob); }).catch(() => null)));
+    const s = script.scenes[i], plan = planShots(s, script.characters, cinematic), blobs = {};
+    const imgs = await Promise.all(plan.shots.map((sh) => api.image(`${sh.prompt}. Characters: ${look}. ${style}`, settings.refs || []).then(async (r) => { used.image.add(r.provider); blobs[sh.kind + plan.shots.indexOf(sh)] = r.blob; return await createImageBitmap(r.blob); }).catch(() => null)));
     const wide = imgs[0] || imgs.find(Boolean) || (settings.refImgs?.length ? settings.refImgs[i % settings.refImgs.length] : null);
     const shots = plan.shots.map((sh, k) => newShot(imgs[k] || wide, sh.kind, i + k));
+    const ci = plan.shotOf(s.lines[0]?.speaker || ""), cb = blobs[plan.shots[ci].kind + ci];
+    if (clipScenes.has(i) && cb) {
+      onProgress(`Cena ${i + 1} de ${total}: IA gerando movimento real (pode levar 1–2 min)…`, (i / total) * 55);
+      const r = await animate(cb, `${plan.shots[ci].prompt}. Natural human motion: breathing, blinking, subtle head and body movement, hair and clothes moving, slow cinematic camera push-in, realistic, film.`, { token: settings.hfToken, signal, state: vstate }).catch((e) => { if (signal?.aborted) throw e; return null; });
+      if (r) { const v = document.createElement("video"); v.muted = true; v.loop = true; v.playsInline = true; v.preload = "auto"; v.src = URL.createObjectURL(r.blob);
+        await new Promise((ok) => { v.onloadeddata = ok; v.onerror = ok; setTimeout(ok, 4000); }); if (v.readyState >= 2) { shots[ci].vid = v; used.motion.add(r.provider); clips++; } }
+    }
     const lines = [];
     for (const l of s.lines) {
       const v = voiceFor(l.speaker, script.characters, voiceCache), r = await api.tts(l.text, v.voice, v.rate); used.voice.add(r.provider);
@@ -121,9 +135,10 @@ export async function produce(work, api, onProgress, signal) {
     const tt = Math.max(0, time); let i = segs.findIndex((g) => tt >= g.start && tt < g.end + (g.si === (segs[segs.indexOf(g) + 1]?.si) ? 0 : 0.12)); if (i < 0) i = tt < segs[0].start ? 0 : segs.length - 1;
     const g = segs[i], prev = segs[i - 1], st = { a: par(g, tt), mix: 0, label: settings.aiLabel, caption: settings.captions ? g.line.text : "", capT: Math.min(1, Math.max(0, (tt - g.start) / (g.end - g.start))) };
     if (prev && prev.shot !== g.shot && tt - g.start < XFADE) { st.a = par(prev, tt); st.b = par(g, tt); st.mix = (tt - g.start) / XFADE; }
-    drawFrame(ctx, W, H, st, tt, fx);
+    st.live = new Set(); drawFrame(ctx, W, H, st, tt, fx);
+    for (const sc of scenes) for (const sh of sc.shots) if (sh.vid && !st.live.has(sh.vid) && !sh.vid.paused) sh.vid.pause();
     onProgress(`Montando o vídeo… ${Math.round(tt)}s de ${Math.round(totalDur)}s`, 55 + (tt / totalDur) * 45); setTimeout(tick, 1000 / FPS); }; tick(); });
-  rec.stop(); await stopped; try { wake?.release(); } catch {} ac.close();
+  rec.stop(); await stopped; try { wake?.release(); } catch {} ac.close(); scenes.forEach((sc) => sc.shots.forEach((sh) => { if (sh.vid) { sh.vid.pause(); URL.revokeObjectURL(sh.vid.src); } }));
   const type = (rec.mimeType || mime || "video/webm").split(";")[0];
-  return { blob: new Blob(chunks, { type }), type, providers: { image: [...used.image], voice: [...used.voice] }, seconds: totalDur, images: imgCount };
+  return { blob: new Blob(chunks, { type }), type, providers: { image: [...used.image], voice: [...used.voice], motion: [...used.motion] }, clips, vtried: vstate.tried || [], seconds: totalDur, images: imgCount };
 }
