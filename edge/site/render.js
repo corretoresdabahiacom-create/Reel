@@ -1,87 +1,129 @@
-// Produção do drama no navegador: imagens (IA) + vozes (IA) → canvas + MediaRecorder.
+// Produção no navegador: imagens (IA) + vozes (IA) → montagem "de cinema" em canvas + MediaRecorder.
+// Linguagem de montagem: plano geral da cena + close de cada personagem que fala (corte na fala, campo/contracampo),
+// câmera na mão contínua, fusões entre planos, grão de filme, vinheta e correção de cor.
 import { wrapLines } from "./lib.js";
 import { VOICES } from "./data.js";
 
 export const FORMATS = { "9:16": [540, 960], "16:9": [960, 540] };
-const FPS = 30;
+const FPS = 30, XFADE = 0.28, GAP = 0.22;
 
 export function voiceFor(speaker, characters, cache) {
   const key = speaker.toLowerCase();
   if (cache[key]) return cache[key];
   if (/^narrador/.test(key)) return (cache[key] = { voice: VOICES.n, rate: "+0%" });
-  const c = characters.find((x) => x.name.toLowerCase() === key || key.startsWith(x.name.toLowerCase().split(" ")[0]));
-  const g = c ? c.gender : "f";
+  const c = findChar(speaker, characters), g = c ? c.gender : "f";
   const n = Object.values(cache).filter((v) => v.g === g).length;
   return (cache[key] = { voice: VOICES[g], rate: ["+0%", "-8%", "+8%", "-4%"][n % 4], g });
 }
+export const findChar = (speaker, chars) => { const k = speaker.toLowerCase(); return chars.find((x) => x.name && (x.name.toLowerCase() === k || k.startsWith(x.name.toLowerCase().split(" ")[0]))); };
 
-export function drawScene(ctx, W, H, img, motion, t, caption, label, place) {
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  if (img) {
-    const s0 = Math.max(W / img.width, H / img.height);
-    let z = 1.05, px = 0; const e = t * t * (3 - 2 * t);
-    if (motion === "zoom_in") z = 1.05 + 0.2 * e; else if (motion === "zoom_out") z = 1.25 - 0.2 * e;
-    else if (motion === "pan_left") { z = 1.2; px = (0.5 - e) * 0.1; } else if (motion === "pan_right") { z = 1.2; px = (e - 0.5) * 0.1; }
-    const dw = img.width * s0 * z, dh = img.height * s0 * z;
-    ctx.drawImage(img, (W - dw) / 2 + px * W, (H - dh) / 2, dw, dh);
-  } else { // sem imagem de IA: cartão com o nome do local
-    const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1b1f3a"); g.addColorStop(1, "#4a2c6b"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#ffffffcc"; ctx.font = "600 30px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(place || "", W / 2, H * 0.4);
+// ---- plano de planos (shots) de uma cena: [geral, close do 1º falante, close do 2º falante] ----
+export function planShots(scene, characters, cinematic = true) {
+  const shots = [{ kind: "wide", prompt: scene.visual }];
+  const map = {};
+  if (cinematic) for (const l of scene.lines) {
+    if (/^narrador/i.test(l.speaker) || map[l.speaker] !== undefined || shots.length >= 3) continue;
+    const c = findChar(l.speaker, characters);
+    map[l.speaker] = shots.length;
+    shots.push({ kind: "close", prompt: `Close-up portrait of ${c ? c.look : "the character"}, speaking with strong emotion, shallow depth of field, same setting as: ${scene.place}. ${scene.visual}` });
   }
-  const grd = ctx.createLinearGradient(0, H * 0.6, 0, H); grd.addColorStop(0, "#0000"); grd.addColorStop(1, "#000a"); ctx.fillStyle = grd; ctx.fillRect(0, H * 0.6, W, H * 0.4);
-  if (caption) {
-    const fs = Math.round(W * 0.062); ctx.font = `700 ${fs}px system-ui,sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    const all = wrapLines(caption, (s) => ctx.measureText(s).width, W - 60), pages = Math.ceil(all.length / 3), pg = Math.min(pages - 1, Math.floor(t * pages));
-    const lines = all.slice(pg * 3, pg * 3 + 3), lh = fs * 1.3, y0 = H - H * 0.12 - (lines.length - 1) * lh;
+  return { shots, shotOf: (speaker) => map[speaker] ?? 0 };
+}
+
+// ---- câmera: empurra/afasta devagar + tremor de câmera na mão (sempre com margem para não mostrar borda) ----
+function camera(shot, t, time) {
+  const e = t * t * (3 - 2 * t), s = shot.seed;
+  const z = shot.z0 + (shot.z1 - shot.z0) * e;
+  const hx = 0.006 * (Math.sin(time * 4.1 + s) + 0.5 * Math.sin(time * 9.7 + s * 2)), hy = 0.005 * (Math.sin(time * 3.3 + s * 3) + 0.5 * Math.sin(time * 8.9 + s));
+  return { z, x: shot.px * (e - 0.5) + hx, y: shot.py * (e - 0.5) + hy, r: 0.0045 * Math.sin(time * 2.2 + s) + 0.002 * Math.sin(time * 6.1 + s * 2) };
+}
+function drawImg(ctx, W, H, img, cam, alpha) {
+  if (!img) return;
+  const s0 = Math.max(W / img.width, H / img.height) * cam.z;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(W / 2 + cam.x * W, H / 2 + cam.y * H); ctx.rotate(cam.r); ctx.scale(s0, s0);
+  ctx.drawImage(img, -img.width / 2, -img.height / 2); ctx.restore();
+}
+function card(ctx, W, H, place, alpha) {
+  ctx.save(); ctx.globalAlpha = alpha; const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1b1f3a"); g.addColorStop(1, "#4a2c6b"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#ffffffcc"; ctx.font = "600 30px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(place || "", W / 2, H * 0.4); ctx.restore();
+}
+function makeFx(W, H) {
+  const vg = document.createElement("canvas"); vg.width = W; vg.height = H; const v = vg.getContext("2d");
+  const g = v.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75); g.addColorStop(0, "#0000"); g.addColorStop(1, "#000a"); v.fillStyle = g; v.fillRect(0, 0, W, H);
+  const gr = document.createElement("canvas"); gr.width = gr.height = 192; const x = gr.getContext("2d"), d = x.createImageData(192, 192);
+  for (let i = 0; i < d.data.length; i += 4) { const n = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = n; d.data[i + 3] = 255; } x.putImageData(d, 0, 0);
+  return { vg, gr };
+}
+
+export function drawFrame(ctx, W, H, st, time, fx) {
+  // st: { a:{shot,t,place}, b?:{...}, mix, caption, label }
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  ctx.filter = "contrast(1.08) saturate(1.06)";
+  const one = (p, alpha) => { if (p.shot.img) drawImg(ctx, W, H, p.shot.img, camera(p.shot, p.t, time), alpha); else card(ctx, W, H, p.place, alpha); };
+  one(st.a, 1); if (st.b) one(st.b, st.mix);
+  ctx.filter = "none"; ctx.drawImage(fx.vg, 0, 0);
+  ctx.save(); ctx.globalAlpha = 0.07; ctx.globalCompositeOperation = "overlay";
+  const ox = Math.floor(Math.random() * 192), oy = Math.floor(Math.random() * 192);
+  for (let y = -oy; y < H; y += 192) for (let x = -ox; x < W; x += 192) ctx.drawImage(fx.gr, x, y); ctx.restore();
+  if (st.caption) {
+    const fs = Math.round(W * (W > H ? 0.04 : 0.062)); ctx.font = `700 ${fs}px system-ui,sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const all = wrapLines(st.caption, (s) => ctx.measureText(s).width, W - 60), pages = Math.ceil(all.length / 3), pg = Math.min(pages - 1, Math.floor(st.capT * pages));
+    const lines = all.slice(pg * 3, pg * 3 + 3), lh = fs * 1.3, y0 = H - H * 0.1 - (lines.length - 1) * lh;
     lines.forEach((l, i) => { ctx.lineWidth = 8; ctx.strokeStyle = "#000"; ctx.strokeText(l, W / 2, y0 + i * lh); ctx.fillStyle = "#fff"; ctx.fillText(l, W / 2, y0 + i * lh); });
   }
-  if (label) { ctx.font = "600 16px system-ui,sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#ffffffcc"; ctx.fillText("AI-generated", 14, 14); }
+  if (st.label) { ctx.font = "600 16px system-ui,sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = "#ffffffcc"; ctx.fillText("AI-generated", 14, 14); }
 }
 
 const pickMime = () => ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+const rnd = (a, b) => a + Math.random() * (b - a);
+const newShot = (img, kind, i) => { const inn = i % 2 === 0, close = kind === "close"; return { img, kind, seed: rnd(0, 100), z0: (close ? 1.14 : 1.16) + (inn ? 0 : 0.14), z1: (close ? 1.14 : 1.16) + (inn ? (close ? 0.16 : 0.12) : 0), px: rnd(-0.05, 0.05), py: close ? 0.02 : rnd(-0.03, 0.03) }; };
 
 // api: { image(prompt, refs) -> {blob, provider}, tts(text, voice, rate) -> {buf, provider} }
 export async function produce(work, api, onProgress, signal) {
-  const { script, settings } = work, [W, H] = FORMATS[settings.format] || FORMATS["9:16"];
+  const { script, settings } = work, [W, H] = FORMATS[settings.format] || FORMATS["9:16"], cinematic = settings.cinematic !== false;
   const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
-  const used = { image: new Set(), voice: new Set() }, voiceCache = {}, scenes = [];
-  const total = script.scenes.length, check = () => { if (signal?.aborted) throw new Error("Cancelado."); };
+  const used = { image: new Set(), voice: new Set() }, voiceCache = {}, total = script.scenes.length, scenes = [];
+  const check = () => { if (signal?.aborted) throw new Error("Cancelado."); };
+  const style = "cinematic film still, dramatic lighting, natural skin, realistic, vertical composition, no text, no watermark";
+  const look = script.characters.map((c) => `${c.name}: ${c.look}`).join("; ");
+  let imgCount = 0;
   for (let i = 0; i < total; i++) {
-    check(); onProgress(`Cena ${i + 1} de ${total}: imagem e voz…`, (i / total) * 55);
-    const s = script.scenes[i];
-    const style = "cinematic still, dramatic lighting, shallow depth of field, vertical composition, no text, no watermark";
-    const look = script.characters.map((c) => `${c.name}: ${c.look}`).join("; ");
-    const imgP = api.image(`${s.visual}. Characters: ${look}. ${style}`, settings.refs || []).then(async (r) => { used.image.add(r.provider); return await createImageBitmap(r.blob); }).catch(() => null);
-    const lineP = Promise.all(s.lines.map(async (l) => {
-      const v = voiceFor(l.speaker, script.characters, voiceCache);
-      const r = await api.tts(l.text, v.voice, v.rate); used.voice.add(r.provider);
-      return { text: l.text, speaker: l.speaker, buf: await ac.decodeAudioData(r.buf) };
-    }));
-    let img = await imgP; const lines = await lineP;
-    if (!img && settings.refImgs?.length) img = settings.refImgs[i % settings.refImgs.length]; // reserva: foto de referência
-    scenes.push({ img, lines, motion: s.motion, place: s.place });
+    check(); onProgress(`Cena ${i + 1} de ${total}: planos de câmera e vozes…`, (i / total) * 55);
+    const s = script.scenes[i], plan = planShots(s, script.characters, cinematic);
+    const imgs = await Promise.all(plan.shots.map((sh) => api.image(`${sh.prompt}. Characters: ${look}. ${style}`, settings.refs || []).then(async (r) => { used.image.add(r.provider); return await createImageBitmap(r.blob); }).catch(() => null)));
+    const wide = imgs[0] || imgs.find(Boolean) || (settings.refImgs?.length ? settings.refImgs[i % settings.refImgs.length] : null);
+    const shots = plan.shots.map((sh, k) => newShot(imgs[k] || wide, sh.kind, i + k));
+    const lines = [];
+    for (const l of s.lines) {
+      const v = voiceFor(l.speaker, script.characters, voiceCache), r = await api.tts(l.text, v.voice, v.rate); used.voice.add(r.provider);
+      lines.push({ text: l.text, buf: await ac.decodeAudioData(r.buf), shot: plan.shotOf(l.speaker) });
+    }
+    scenes.push({ shots, lines, place: s.place }); imgCount += imgs.filter(Boolean).length;
   }
-  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const ctx = cv.getContext("2d");
-  const dest = ac.createMediaStreamDestination(), stream = cv.captureStream(FPS); dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
-  const mime = pickMime(), rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2_500_000 } : undefined), chunks = [];
+  // linha do tempo absoluta: cada fala = um segmento; falas seguidas no mesmo plano formam um "span" (câmera contínua)
+  const segs = []; let t = 0.15;
+  scenes.forEach((sc, si) => sc.lines.forEach((l, li) => { segs.push({ si, li, start: t, end: t + l.buf.duration + GAP, line: l, shot: sc.shots[l.shot], place: sc.place }); t += l.buf.duration + GAP + (li === sc.lines.length - 1 ? 0.12 : 0); }));
+  const totalDur = t + 0.3;
+  segs.forEach((g, i) => { const p = segs[i - 1]; g.spanStart = p && p.shot === g.shot && p.si === g.si ? p.spanStart : g.start; });
+  segs.forEach((g, i) => { let e = g.end; for (let j = i + 1; j < segs.length && segs[j].spanStart === g.spanStart; j++) e = segs[j].end; g.spanEnd = e; });
+
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const ctx = cv.getContext("2d"), fx = makeFx(W, H);
+  const dest = ac.createMediaStreamDestination(), stream = cv.captureStream(FPS); dest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+  const mime = pickMime(), rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 3_500_000 } : undefined), chunks = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data); const stopped = new Promise((ok) => (rec.onstop = ok));
   let wake = null; try { wake = await navigator.wakeLock?.request("screen"); } catch {}
-  drawScene(ctx, W, H, scenes[0].img, "still", 0, "", false, ""); rec.start(500);
-  const sceneDur = (sc) => sc.lines.reduce((n, l) => n + l.buf.duration + 0.25, 0) + 0.3, totalDur = scenes.reduce((n, sc) => n + sceneDur(sc), 0);
-  let elapsed = 0;
-  for (let i = 0; i < scenes.length; i++) {
-    const sc = scenes[i], dur = sceneDur(sc); check();
-    let at = ac.currentTime + 0.05; const marks = [];
-    for (const l of sc.lines) { const src = ac.createBufferSource(); src.buffer = l.buf; src.connect(dest); src.start(at); marks.push([at, at + l.buf.duration + 0.25, l]); at += l.buf.duration + 0.25; }
-    const t0 = performance.now();
-    await new Promise((ok) => { const tick = () => {
-      const t = (performance.now() - t0) / 1000, now = ac.currentTime, m = marks.find((x) => now >= x[0] && now < x[1]) || (now < marks[0][0] ? marks[0] : marks[marks.length - 1]);
-      drawScene(ctx, W, H, sc.img, sc.motion, Math.min(1, t / dur), settings.captions ? m[2].text : "", settings.aiLabel, sc.place);
-      onProgress(`Montando o vídeo… cena ${i + 1} de ${total}`, 55 + ((elapsed + Math.min(t, dur)) / totalDur) * 45);
-      t >= dur || signal?.aborted ? ok() : setTimeout(tick, 1000 / FPS); }; tick(); });
-    elapsed += dur;
-  }
+  const T0 = ac.currentTime + 0.4;
+  segs.forEach((g) => { const src = ac.createBufferSource(); src.buffer = g.line.buf; src.connect(dest); src.start(T0 + g.start); });
+  const par = (g, time) => ({ shot: g.shot, place: g.place, t: Math.min(1, Math.max(0, (time - g.spanStart) / Math.max(0.5, g.spanEnd - g.spanStart))) });
+  drawFrame(ctx, W, H, { a: par(segs[0], 0), mix: 0, caption: "", label: settings.aiLabel }, 0, fx); rec.start(500);
+  await new Promise((ok) => { const tick = () => {
+    const time = ac.currentTime - T0; if (time >= totalDur || signal?.aborted) return ok();
+    const tt = Math.max(0, time); let i = segs.findIndex((g) => tt >= g.start && tt < g.end + (g.si === (segs[segs.indexOf(g) + 1]?.si) ? 0 : 0.12)); if (i < 0) i = tt < segs[0].start ? 0 : segs.length - 1;
+    const g = segs[i], prev = segs[i - 1], st = { a: par(g, tt), mix: 0, label: settings.aiLabel, caption: settings.captions ? g.line.text : "", capT: Math.min(1, Math.max(0, (tt - g.start) / (g.end - g.start))) };
+    if (prev && prev.shot !== g.shot && tt - g.start < XFADE) { st.a = par(prev, tt); st.b = par(g, tt); st.mix = (tt - g.start) / XFADE; }
+    drawFrame(ctx, W, H, st, tt, fx);
+    onProgress(`Montando o vídeo… ${Math.round(tt)}s de ${Math.round(totalDur)}s`, 55 + (tt / totalDur) * 45); setTimeout(tick, 1000 / FPS); }; tick(); });
   rec.stop(); await stopped; try { wake?.release(); } catch {} ac.close();
   const type = (rec.mimeType || mime || "video/webm").split(";")[0];
-  return { blob: new Blob(chunks, { type }), type, providers: { image: [...used.image], voice: [...used.voice] }, seconds: totalDur };
+  return { blob: new Blob(chunks, { type }), type, providers: { image: [...used.image], voice: [...used.voice] }, seconds: totalDur, images: imgCount };
 }

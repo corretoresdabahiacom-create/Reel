@@ -10,7 +10,7 @@ const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<"
 const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 let user = null, getToken = async () => "", authApi = null;
-const S = { idea: "", genre: "original", minutes: 1, format: "9:16", aiLabel: true, suspense: true, captions: true, refs: [], refNames: [], cur: null, err: "" };
+const S = { idea: "", genre: "original", minutes: 1, format: "9:16", aiLabel: true, suspense: true, captions: true, cinematic: true, refs: [], refNames: [], cur: null, err: "" };
 const loadKeys = () => { try { return JSON.parse(localStorage.getItem("drma.keys") || "{}"); } catch { return {}; } };
 const saveKeys = (k) => { try { localStorage.setItem("drma.keys", JSON.stringify(k)); } catch {} };
 
@@ -91,13 +91,14 @@ screens.settings = () => {
   <div class="refs" id="refs">${S.refs.map((r, i) => `<img src="${r}" alt="Referência ${i + 1}" data-i="${i}">`).join("")}${S.refs.length < 4 ? `<label>＋<input id="file" type="file" accept="image/*" hidden></label>` : ""}</div>
   <p class="small mut">Toque numa foto para remover. Só a Gemini mantém o rosto na imagem; sem ela, a foto aparece como reserva quando a IA de imagem falhar.</p>
   <div class="sw"><div>Etiqueta de IA<div class="small mut">Mostrar “AI-generated” no vídeo</div></div><input type="checkbox" id="aiLabel" ${S.aiLabel ? "checked" : ""}></div>
+  <div class="sw"><div>Cortes de câmera<div class="small mut">Plano geral + close de quem fala (usa mais imagens)</div></div><input type="checkbox" id="cinematic" ${S.cinematic ? "checked" : ""}></div>
   <div class="sw"><div>Legenda<div class="small mut">Mostrar as falas escritas</div></div><input type="checkbox" id="captions" ${S.captions ? "checked" : ""}></div>
   <div class="sw"><div>Final com suspense<div class="small mut">Termine com um gancho</div></div><input type="checkbox" id="suspense" ${S.suspense ? "checked" : ""}></div></div>
   <div class="small mut">Um vídeo de ${S.minutes} min leva cerca de ${S.minutes} min para ser montado, com a tela ligada.</div><div id="e" class="err" role="alert"></div>
   <button id="gen">Gerar roteiro</button>`;
   $("#back").onclick = () => nav("home");
   root.querySelectorAll(".seg").forEach((sg) => sg.onclick = (e) => { const v = e.target.dataset.v; if (!v) return; S[sg.dataset.k] = sg.dataset.k === "minutes" ? +v : v; sg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v)); screens.settings(); });
-  ["aiLabel", "captions", "suspense"].forEach((k) => ($("#" + k).onchange = (e) => (S[k] = e.target.checked)));
+  ["aiLabel", "captions", "suspense", "cinematic"].forEach((k) => ($("#" + k).onchange = (e) => (S[k] = e.target.checked)));
   const f = $("#file"); if (f) f.onchange = async (e) => { if (e.target.files[0]) { S.refs.push(await downscale(e.target.files[0])); screens.settings(); } };
   $("#refs").onclick = (e) => { if (e.target.dataset.i) { S.refs.splice(+e.target.dataset.i, 1); screens.settings(); } };
   $("#gen").onclick = () => makeScript(S.idea);
@@ -111,7 +112,7 @@ async function makeScript(idea) {
   try {
     const r = await call("/drama/script", { idea, genre: S.genre, minutes: S.minutes, suspense: S.suspense, refNames: S.refNames });
     clearInterval(tm);
-    S.cur = { id: S.cur?.id || uid(), idea: S.idea, script: r.script, settings: { genre: S.genre, minutes: S.minutes, format: S.format, aiLabel: S.aiLabel, captions: S.captions, suspense: S.suspense, refs: S.refs }, status: "pending", created: S.cur?.created || Date.now(), provider: r.provider, tried: r.tried };
+    S.cur = { id: S.cur?.id || uid(), idea: S.idea, script: r.script, settings: { genre: S.genre, minutes: S.minutes, format: S.format, aiLabel: S.aiLabel, captions: S.captions, cinematic: S.cinematic, suspense: S.suspense, refs: S.refs }, status: "pending", created: S.cur?.created || Date.now(), provider: r.provider, tried: r.tried };
     await saveWork(S.cur); nav("script");
   } catch (e) { clearInterval(tm); root.innerHTML = `<h1>Não deu para escrever</h1><div class="err" role="alert">${h(e.message)}</div><button id="b">Tentar de novo</button><button class="sec" id="p">Ver / adicionar IAs</button>`; $("#b").onclick = () => makeScript(idea); $("#p").onclick = () => nav("providers"); }
 }
