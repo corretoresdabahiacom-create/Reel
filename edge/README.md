@@ -1,24 +1,43 @@
-# NexusReel — modo celular (Cloudflare + Firebase, grátis, sem cartão)
+# Drma — dramas curtos com IA, direto no celular (Cloudflare + Firebase, grátis, sem cartão)
 
-Sem Docker, sem servidor seu. O vídeo é montado **dentro do navegador do celular**.
+Sem Docker. O site roda no Cloudflare Pages, o login no Firebase Auth, e o **vídeo é montado no navegador**.
+Um Worker do Cloudflare faz de ponte com as IAs gratuitas e troca de IA sozinho quando uma falha.
 
-- `site/` → página estática (Cloudflare Pages). Login pelo Firebase Auth.
-- `worker/` + `wrangler.toml` → Cloudflare Worker `POST /tts`: confere o login (token do Firebase) e devolve a voz (Microsoft Edge TTS) em MP3.
-- `tests/e2e.py` → teste real em Chromium com voz falsa (confere duração, áudio e legenda).
+## Fluxo do app
+Início (ideia + gênero + ✨Inspiração) → Configurações (1/3/5 min, 9:16 ou 16:9, fotos de referência, etiqueta de IA, legenda, final com suspense)
+→ Roteiro (sinopse, personagens e falas editáveis; “gerar de novo” com a sinopse ajustada) → Criar drama completo (imagem + voz por cena, montagem) → Obras (salvas no aparelho).
 
-## Passo a passo
-1. **Firebase** (console.firebase.google.com → projeto `nexusreel-40050`)
-   - Authentication → Método de login: ative **Google** e **E-mail/senha**.
-   - Configurações do projeto → Seus apps → app Web → copie `apiKey` e `appId` para `site/config.js`.
-2. **Voz (Worker)** — no computador com Node: `npx wrangler login` (conta Cloudflare grátis) e depois, nesta pasta, `npx wrangler deploy`. Copie o endereço `https://nexusreel-tts.<você>.workers.dev` e coloque em `site/config.js` (`ttsUrl`, terminando em `/tts`).
-3. **Site** — `npx wrangler pages deploy site --project-name nexusreel` (cria `https://nexusreel.pages.dev`).
-4. Firebase → Authentication → Configurações → **Domínios autorizados**: adicione `nexusreel.pages.dev`.
-5. Se o endereço do site for outro, ajuste `ALLOWED_ORIGINS` em `wrangler.toml` e rode o `deploy` do Worker de novo.
+## IAs e a função de cada uma (ordem de preferência; a seguinte assume se a anterior falhar)
+| Função | Ordem |
+|---|---|
+| Roteiro (JSON longo) | Gemini → Mistral → OpenRouter → GitHub Models → Groq → Cerebras → Hugging Face → Cloudflare |
+| Ideias / reescrita rápida | Groq → Cerebras → Mistral/Gemini → … → Cloudflare |
+| Imagem | Cloudflare FLUX → Hugging Face FLUX → Pollinations (sem chave) → Gemini. **Com foto de referência: Gemini primeiro.** Se todas falharem, a foto de referência ou um cartão com o nome do local entra no lugar. |
+| Voz | Microsoft Edge TTS (pt-BR, vozes masculina/feminina/narradora) → Cloudflare MeloTTS (não tem português: fala em espanhol) |
 
-## Limites (honestos)
-- Verificado aqui: token Sec-MS-GEC idêntico ao da biblioteca edge-tts 7.3.1 (4 horários), divisão em seções ≤15 s/38 palavras, montagem no Chromium com áudio e legenda, MP4/WebM gerado.
-- **Não verificado**: a voz real (o Worker não alcança a Microsoft daqui). O Edge TTS não é oficial: pode recusar IPs da Cloudflare ou mudar. Se falhar, o app mostra "A voz falhou" e me diga o código.
-- **Não verificado**: iPhone/Safari (deve gerar MP4 H.264; testado só no Chromium) e vídeos de 5 min (a gravação é em tempo real: 5 min de vídeo = 5 min com a tela ligada).
-- Só movimento de câmera sobre a foto; trocar roupa/gestos exige IA de vídeo paga.
-- Sem biblioteca, créditos ou dublagem: o vídeo é salvo no aparelho.
-- Cloudflare R2 e Firebase Storage não são usados (podem pedir cartão).
+Sem nenhuma chave, já funcionam: Cloudflare (texto, imagem e voz reserva), Pollinations (imagem) e Edge TTS (voz).
+Cada chave grátis adicionada ativa mais uma IA. Duas formas de adicionar:
+- **Você (dono)**: `npx wrangler secret put GROQ_API_KEY` (também `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`, `GITHUB_MODELS_TOKEN`, `HF_API_KEY`, `POLLINATIONS_TOKEN`).
+- **Cada usuário**: aba **IAs** do app → cola a chave (fica só no aparelho e vale só para ele).
+Modelos podem ser trocados sem mexer no código: variável `MODEL_GROQ`, `MODEL_GEMINI` etc. (os nomes padrão foram escolhidos de memória e de pesquisa em dez/2026: se um provedor aposentar o modelo, o app pula para o próximo e a aba IAs não mostra erro; ajuste a variável).
+
+## Publicar (uma vez)
+1. Firebase (projeto `nexusreel-40050`): Authentication → ative **Google** e **E-mail/senha**; copie `apiKey` e `appId` do app Web para `site/config.js`.
+2. No PC com Node: `npx wrangler login` → `npx wrangler deploy` (nesta pasta). Copie o endereço `https://nexusreel-tts.<você>.workers.dev` para `api` em `site/config.js` (sem barra no fim).
+3. `npx wrangler pages deploy site --project-name drma` → `https://drma.pages.dev`.
+4. Firebase → Authentication → Configurações → **Domínios autorizados**: adicione `drma.pages.dev`.
+5. `wrangler.toml` → `ALLOWED_ORIGINS` com o endereço do site; `npx wrangler deploy` de novo.
+
+## Testes (rodados)
+- `node --test tests/worker.test.mjs` — 12 testes: troca de IA em erro/limite/JSON inválido, ordem por função, chaves do usuário, reserva Cloudflare, imagem com referência, voz Edge→MeloTTS, validação do roteiro, login obrigatório.
+- `python3 tests/e2e.py site foto.png saida.mp4` — Chromium real com servidor falso: ideia → roteiro → edição de fala → vídeo (5 cenas, áudio, legenda, etiqueta de IA, cena sem imagem usa a reserva) → Obras.
+- Token Sec-MS-GEC do Worker confere com a biblioteca edge-tts 7.3.1 (4 horários).
+
+## O que NÃO foi verificado (seja realista)
+- Nenhuma IA real foi chamada daqui (rede bloqueada): formatos de resposta seguem a documentação, mas só o primeiro uso real confirma cada provedor. O app mostra qual IA respondeu e a aba IAs lista as que estão prontas.
+- Edge TTS não é oficial: pode recusar IPs da Cloudflare ou mudar.
+- Pollinations anônimo limita ~1 imagem a cada 15 s; um drama de 5 min (20 cenas) pode demorar bastante sem as outras IAs.
+- Manter o mesmo rosto entre cenas só é possível com a Gemini (e depende da cota grátis dela); com as demais as imagens seguem a descrição, não o rosto.
+- iPhone/Safari e vídeos de 5 min não foram testados. A gravação é em tempo real: 5 min de vídeo = 5 min com a tela ligada.
+- Roteiro e vozes saem em português do Brasil; outros idiomas não foram implementados.
+- A biblioteca de ideias do ✨ é original (tropos comuns do formato), não copia roteiros de terceiros.
