@@ -1,4 +1,4 @@
-// Cloudflare Worker do NexusReel/Drma. Tudo exige login do Firebase (Authorization: Bearer <ID token>).
+// Cloudflare Worker do Reels. Tudo exige login do Firebase (Authorization: Bearer <ID token>).
 //   POST /tts            { text, voice?, rate?, lang? }          -> audio/mpeg   (Edge TTS; reserva: Cloudflare MeloTTS)
 //   POST /ai/image       { prompt, width?, height?, refs?, keys? } -> imagem     (cadeia de IAs de imagem)
 //   POST /drama/script   { idea, genre, minutes, suspense, refNames, keys } -> { script, provider, tried }

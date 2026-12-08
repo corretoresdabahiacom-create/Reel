@@ -1,4 +1,4 @@
-# Drma — dramas curtos com IA, direto no celular (Cloudflare + Firebase, grátis, sem cartão)
+# Reels — dramas curtos com IA, direto no celular (Cloudflare + Firebase, grátis, sem cartão)
 
 Sem Docker. O site roda no Cloudflare Pages, o login no Firebase Auth, e o **vídeo é montado no navegador**.
 Um Worker do Cloudflare faz de ponte com as IAs gratuitas e troca de IA sozinho quando uma falha.
@@ -22,7 +22,7 @@ Cada chave grátis adicionada ativa mais uma IA. Duas formas de adicionar:
 Modelos podem ser trocados sem mexer no código: variável `MODEL_GROQ`, `MODEL_GEMINI` etc. (os nomes padrão foram escolhidos de memória e de pesquisa em dez/2026: se um provedor aposentar o modelo, o app pula para o próximo e a aba IAs não mostra erro; ajuste a variável).
 
 ## Publicar (uma vez) — um só Worker com site + API
-O arquivo `wrangler.toml` na **raiz do repositório** publica tudo. Se você conectou o repositório no Cloudflare (Workers & Pages → Create → Import a repository), basta fazer um novo deploy: o comando `npx wrangler deploy` já encontra a configuração. Se o nome do Worker no painel não for `nexusreel-tts`, troque `name` no `wrangler.toml` para o mesmo nome.
+O arquivo `wrangler.toml` na **raiz do repositório** publica tudo. Se você conectou o repositório no Cloudflare (Workers & Pages → Create → Import a repository), basta fazer um novo deploy: o comando `npx wrangler deploy` já encontra a configuração. Se o nome do Worker no painel não for `reel`, troque `name` no `wrangler.toml` para o mesmo nome.
 1. Firebase (projeto `nexusreel-40050`): Authentication → ative **Google** e **E-mail/senha**; copie `apiKey` e `appId` do app Web para `edge/site/config.js` (e faça commit).
 2. Deploy no Cloudflare. O endereço será `https://<nome>.<sua-conta>.workers.dev`.
 3. Firebase → Authentication → Configurações → **Domínios autorizados**: adicione esse endereço (sem `https://`).

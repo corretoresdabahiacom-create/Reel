@@ -50,7 +50,7 @@ function nav(name, arg) {
 tabs.onclick = (e) => { const g = e.target.dataset?.go; if (g) nav(g); };
 
 screens.login = () => {
-  root.innerHTML = `<h1>Drma</h1><p class="mut">Entre para criar seu drama.</p><div class="card">
+  root.innerHTML = `<h1>Reels</h1><p class="mut">Entre para criar seu vídeo.</p><div class="card">
   <button id="google">Entrar com Google</button><p class="small mut" style="margin-top:14px">ou e-mail</p>
   <input id="email" type="email" placeholder="E-mail" autocomplete="email" style="margin-top:6px"><input id="pass" type="password" placeholder="Senha" autocomplete="current-password" style="margin-top:8px">
   <div class="row nofl" style="gap:8px"><button class="sec" id="in" style="flex:1">Entrar</button><button class="sec" id="up" style="flex:1">Criar conta</button></div><div id="e" class="err" role="alert"></div></div>`;
@@ -64,7 +64,7 @@ screens.login = () => {
 // ---------- 1. ideia + gênero ----------
 screens.home = () => {
   const hour = new Date().getHours(), hi = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
-  root.innerHTML = `<h1>${hi}, diretor</h1><p class="mut">Entregue a história que você imagina ao Drma.</p>
+  root.innerHTML = `<h1>${hi}, diretor</h1><p class="mut">Entregue a história que você imagina ao Reels.</p>
   <div class="card"><textarea id="idea" maxlength="5000" placeholder="Descreva a história que você quer criar…">${h(S.idea)}</textarea>
   <div class="row nofl" style="justify-content:space-between"><button class="sec sm" id="insp">✨ Inspiração</button><span class="small mut" id="cnt">0/5000</span></div></div>
   <h2>Gênero da história</h2><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip" data-g="${id}" aria-pressed="${id === S.genre}">${n}</button>`).join("")}</div>

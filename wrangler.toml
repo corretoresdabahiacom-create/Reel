@@ -1,6 +1,6 @@
-# Publica o Drma inteiro (site + API de IAs) num só Worker do Cloudflare.
+# Publica o Reels inteiro (site + API de IAs) num só Worker do Cloudflare.
 # O Cloudflare lê este arquivo na raiz do repositório ao rodar `npx wrangler deploy`.
-name = "nexusreel-tts"          # se o seu Worker no painel tiver outro nome, troque aqui para o mesmo nome
+name = "reel"                    # igual ao nome do seu Worker no Cloudflare (reel.corretoresdabahia-com.workers.dev)
 main = "edge/worker/index.js"
 compatibility_date = "2025-01-01"
 workers_dev = true              # garante o endereço público .workers.dev
