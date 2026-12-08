@@ -3,6 +3,7 @@
 name = "nexusreel-tts"          # se o seu Worker no painel tiver outro nome, troque aqui para o mesmo nome
 main = "edge/worker/index.js"
 compatibility_date = "2025-01-01"
+workers_dev = true              # garante o endereço público .workers.dev
 
 # Site estático (edge/site) servido pelo próprio Worker: não precisa de Pages.
 [assets]
