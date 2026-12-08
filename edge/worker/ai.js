@@ -52,7 +52,8 @@ async function callText(id, p, env, keys, { messages, json, temperature }, fetch
   const key = keyFor(id, p, env, keys), model = modelOf(id, p, env);
   if (id === "cloudflare") {
     const r = await env.AI.run(model, { messages, temperature, max_tokens: 4096 });
-    return typeof r === "string" ? r : r.response || r.choices?.[0]?.message?.content || "";
+    const out = typeof r === "string" ? r : r?.response ?? r?.choices?.[0]?.message?.content ?? "";
+    return typeof out === "string" ? out : JSON.stringify(out); // o Workers AI devolve objeto quando a resposta é JSON
   }
   if (id === "gemini") {
     const sys = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
@@ -79,6 +80,7 @@ export async function runText(task, { messages, json = false, temperature = 0.8,
     if (!ready(id, p, env, keys)) { tried.push({ id, skipped: "sem chave" }); continue; }
     try {
       let text = await callText(id, p, env, keys, { messages, json, temperature }, fetchImpl);
+      if (typeof text !== "string") text = JSON.stringify(text ?? "");
       if (json) text = stripFence(text);
       if (!text || !text.trim()) throw new Error("resposta vazia");
       const value = validate ? validate(text) : text;

@@ -106,3 +106,10 @@ test("mesma origem (site e API no mesmo Worker) é aceita; origem estranha é re
   assert.equal((await handle(mk("https://w.test"), {}, { verify: okAuth })).status, 200);
   assert.equal((await handle(mk("https://outro.com"), {}, { verify: okAuth })).status, 403);
 });
+
+test("Cloudflare devolve a resposta JSON já como objeto → vira texto e passa na validação", async () => {
+  const obj = JSON.parse(mkScript(5));
+  const env = { AI: { run: async () => ({ response: obj }) } };
+  const r = await runText("script", { messages: [], json: true, validate: (t) => validateScript(t, 1) }, env, {}, async () => { throw new Error("x"); });
+  assert.equal(r.provider, "cloudflare"); assert.equal(r.value.scenes.length, 5);
+});
