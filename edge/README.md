@@ -50,3 +50,10 @@ Opção "Movimento real com IA" nas configurações (2, 4 ou 6 cenas). O celular
 - Se o Space estiver fora, em fila ou sem cota, a cena segue com câmera na mão e cortes (nada quebra).
 - Spaces públicos de terceiros podem mudar ou sumir; a lista fica em `SPACES` no `video.js`.
 - Não testado com os Spaces reais (o ambiente de desenvolvimento não alcança hf.space); testado com respostas simuladas.
+
+## Consistência, retomada e sincronia labial
+
+- **Ficha de personagem**: antes das cenas, gera um retrato por personagem (até 3) e envia como referência em todos os planos. Só ajuda de verdade com provedor que aceita referência (Gemini, chave grátis).
+- **Retomar de onde parou**: imagens, vozes e clipes ficam salvos no aparelho (IndexedDB, 7 dias). Uma nova tentativa só gera o que mudou ou faltou. Editar uma fala refaz só a voz dela.
+- **Refazer cena**: caixa "Refazer as imagens desta cena" no roteiro; as outras cenas vêm do cache.
+- **Boca sincronizada (experimental)**: Space `WeReCooking/wav2lip` (CPU, 1–2 s por quadro, pode estar pausado). Só a 1ª fala (até 5,5 s) de 1–2 cenas. Qualidade baixa; falha → cena segue sem.
