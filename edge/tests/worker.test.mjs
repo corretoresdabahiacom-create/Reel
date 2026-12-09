@@ -28,8 +28,8 @@ test("roteiro: pula IA sem chave, troca de IA em erro e em JSON inválido, e par
   const r = await handle(req("/drama/script", { idea: "CEO disfarçado", genre: "ceo", minutes: 1 }), env, { verify: okAuth, fetch: f });
   const j = await r.json();
   assert.equal(r.status, 200); assert.equal(j.provider, "Groq"); assert.equal(j.script.scenes.length, 5);
-  assert.deepEqual(j.tried.map((t) => t.id), ["gemini", "mistral", "openrouter", "github"]);
-  assert.ok(j.tried[0].error && j.tried[1].error && j.tried[2].error && j.tried[3].skipped);
+  assert.deepEqual(j.tried.map((t) => t.id), ["anthropic", "gemini", "mistral", "openrouter", "github"]);
+  assert.ok(j.tried[0].skipped && j.tried[1].error && j.tried[2].error && j.tried[3].error && j.tried[4].skipped);
   assert.ok(!calls.some((u) => u.includes("cerebras")));
 });
 
@@ -112,4 +112,14 @@ test("Cloudflare devolve a resposta JSON já como objeto → vira texto e passa 
   const env = { AI: { run: async () => ({ response: obj }) } };
   const r = await runText("script", { messages: [], json: true, validate: (t) => validateScript(t, 1) }, env, {}, async () => { throw new Error("x"); });
   assert.equal(r.provider, "cloudflare"); assert.equal(r.value.scenes.length, 5);
+});
+
+test("Claude (Anthropic) com chave do usuário é usado primeiro e responde no formato da API", async () => {
+  let seen;
+  const f = async (url, init) => { seen = { url, h: init.headers, b: JSON.parse(init.body) }; return new Response(JSON.stringify({ content: [{ type: "text", text: mkScript(5) }] }), { status: 200 }); };
+  const r = await runText("script", { messages: [{ role: "system", content: "sys" }, { role: "user", content: "oi" }], json: true }, {}, { anthropic: "sk-ant-x" }, f);
+  assert.equal(r.provider, "anthropic");
+  assert.equal(seen.url, "https://api.anthropic.com/v1/messages");
+  assert.equal(seen.h["x-api-key"], "sk-ant-x"); assert.equal(seen.h["anthropic-version"], "2023-06-01");
+  assert.ok(seen.b.system.includes("sys") && seen.b.messages.every((m) => m.role !== "system"));
 });

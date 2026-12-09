@@ -4,6 +4,7 @@
 // Modelos podem ser trocados por variável de ambiente (ex.: MODEL_GROQ) sem mexer no código.
 
 export const TEXT_PROVIDERS = {
+  anthropic:   { label: "Claude (Anthropic)", keyName: "ANTHROPIC_API_KEY", model: "claude-haiku-4-5" },
   gemini:      { label: "Google Gemini",       keyName: "GEMINI_API_KEY",      model: "gemini-2.5-flash" },
   groq:        { label: "Groq",                keyName: "GROQ_API_KEY",        base: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
   mistral:     { label: "Mistral",             keyName: "MISTRAL_API_KEY",     base: "https://api.mistral.ai/v1", model: "mistral-small-latest" },
@@ -26,7 +27,7 @@ export const VOICE_PROVIDERS = {
 
 // Ordem por função: cada IA entra onde é mais forte; as outras viram reserva.
 export const TASK_ORDER = {
-  script:    ["gemini", "mistral", "openrouter", "github", "groq", "cerebras", "huggingface", "cloudflare"],
+  script:    ["anthropic", "gemini", "mistral", "openrouter", "github", "groq", "cerebras", "huggingface", "cloudflare"],
   scene:     ["groq", "cerebras", "gemini", "mistral", "openrouter", "github", "cloudflare", "huggingface"],
   imgprompt: ["mistral", "groq", "gemini", "cerebras", "openrouter", "github", "cloudflare", "huggingface"],
   inspire:   ["groq", "cerebras", "mistral", "gemini", "openrouter", "github", "cloudflare", "huggingface"],
@@ -54,6 +55,14 @@ async function callText(id, p, env, keys, { messages, json, temperature }, fetch
     const r = await env.AI.run(model, { messages, temperature, max_tokens: 4096 });
     const out = typeof r === "string" ? r : r?.response ?? r?.choices?.[0]?.message?.content ?? "";
     return typeof out === "string" ? out : JSON.stringify(out); // o Workers AI devolve objeto quando a resposta é JSON
+  }
+  if (id === "anthropic") {
+    const sys = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    const body = { model, max_tokens: 4096, temperature: Math.min(1, temperature), messages: messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })), ...(sys ? { system: sys + (json ? "\nResponda somente com JSON válido, sem texto fora do JSON." : "") } : {}) };
+    const r = await timed(fetchImpl, "https://api.anthropic.com/v1/messages", { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(body) }, 60000);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    return (j.content || []).map((x) => x.text || "").join("");
   }
   if (id === "gemini") {
     const sys = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");

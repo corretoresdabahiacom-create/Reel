@@ -19,6 +19,7 @@ export const PREMISES = {
 };
 export const VOICES = { f: "pt-BR-FranciscaNeural", m: "pt-BR-AntonioNeural", n: "pt-BR-ThalitaNeural" };
 export const PROVIDER_HELP = {
+  anthropic: ["Claude (roteiro de melhor qualidade; API paga, sem plano grátis)", "https://console.anthropic.com/settings/keys"],
   gemini: ["Google Gemini (texto + imagem com personagem)", "https://aistudio.google.com/apikey"],
   groq: ["Groq (texto rápido)", "https://console.groq.com/keys"],
   mistral: ["Mistral (texto/JSON)", "https://console.mistral.ai/api-keys"],
